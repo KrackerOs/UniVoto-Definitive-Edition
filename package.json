@@ -1,0 +1,13 @@
+{
+  "name": "univoto-definitive",
+  "version": "1.0.0",
+  "description": "UniVoto local backend for shared voting data",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.3"
+  }
+}

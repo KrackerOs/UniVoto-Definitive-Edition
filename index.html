@@ -669,6 +669,7 @@ body{font-family:'Nunito',sans-serif;background:var(--bg);color:var(--text);min-
 const ADMIN_PW = '123';
 const STORAGE_K = 'univoto_social_v2';
 const STORAGE_U = 'univoto_user_v2';
+const API_STATE = '/api/state';
 
 const ICO = {'Parque de Diversões':'🎢','Zoológico':'🦁','Museu':'🏛️','Cinema':'🎬','Praia':'🏖️','Outros':'🌟'};
 const CLR = ['#2E7D32','#1565C0','#F9A825','#00838F','#6A1B9A','#BF360C'];
@@ -682,13 +683,28 @@ let currentFilter = 'all';
 let barChart, pieChart;
 
 // ─── Load / Save ───────────────────────────────────
-// mini banco simples (wrapper sobre localStorage)
+// mini banco simples (wrapper sobre localStorage + sincronia remota)
 const db = {
   key: STORAGE_K,
   userKey: STORAGE_U,
   version: 2,
-  load(){
-    try{ const raw = localStorage.getItem(this.key); if(!raw) return this._seed(); state = JSON.parse(raw)||{posts:[],votes:{},likes:{},comments:{}}; }catch(e){ return this._seed(); }
+  remoteEnabled(){ return window.location.protocol.startsWith('http'); },
+  async load(){
+    let loaded = false;
+    if(this.remoteEnabled()){
+      try{
+        const res = await fetch(API_STATE);
+        if(res.ok){
+          const obj = await res.json();
+          state = obj && obj.data ? obj.data : obj;
+          loaded = true;
+        }
+      }catch(e){}
+    }
+    if(!loaded){
+      try{ const raw = localStorage.getItem(this.key); if(raw){ state = JSON.parse(raw); loaded = true; } }catch(e){}
+    }
+    if(!loaded){ return this._seed(); }
     if(!state.posts) state.posts=[];
     if(!state.votes) state.votes={};
     if(!state.likes) state.likes={};
@@ -696,8 +712,13 @@ const db = {
     if(state.posts.length===0) this._seed();
     return state;
   },
-  save(){
-    try{ const payload = {v:this.version,ts:new Date().toISOString(),data:state}; localStorage.setItem(this.key, JSON.stringify(payload.data)); }catch(e){}
+  async save(){
+    try{ localStorage.setItem(this.key, JSON.stringify(state)); }catch(e){}
+    if(this.remoteEnabled()){
+      try{
+        await fetch(API_STATE,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:state})});
+      }catch(e){}
+    }
   },
   loadUser(){ try{ currentUser = JSON.parse(localStorage.getItem(this.userKey)); }catch(e){ currentUser=null; } return currentUser; },
   saveUser(){ try{ localStorage.setItem(this.userKey, JSON.stringify(currentUser)); }catch(e){} },
@@ -720,7 +741,7 @@ const db = {
   _seed(){ seedPosts(); return state; }
 };
 
-function load(){ db.load(); }
+function load(){ return db.load(); }
 function save(){ db.save(); }
 function loadUser(){ db.loadUser(); }
 function saveUser(){ db.saveUser(); }
@@ -1287,8 +1308,8 @@ function renderAdminPosts(){
 /* ══════════════════════════════════════════
    INIT
    ══════════════════════════════════════════ */
-document.addEventListener('DOMContentLoaded',()=>{
-  load();
+document.addEventListener('DOMContentLoaded',async ()=>{
+  await load();
   loadUser();
   if(currentUser){ enterApp(); }
 });
