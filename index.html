@@ -682,24 +682,48 @@ let currentFilter = 'all';
 let barChart, pieChart;
 
 // ─── Load / Save ───────────────────────────────────
-function load(){
-  try{ state = JSON.parse(localStorage.getItem(STORAGE_K))||{posts:[],votes:{},likes:{},comments:{}}; }catch(e){ state={posts:[],votes:{},likes:{},comments:{}}; }
-  if(!state.posts) state.posts=[];
-  if(!state.votes) state.votes={};
-  if(!state.likes) state.likes={};
-  if(!state.comments) state.comments={};
-  // Seed posts padrão se vazio
-  if(state.posts.length===0) seedPosts();
-}
-function save(){
-  try{ localStorage.setItem(STORAGE_K, JSON.stringify(state)); }catch(e){}
-}
-function loadUser(){
-  try{ currentUser = JSON.parse(localStorage.getItem(STORAGE_U)); }catch(e){ currentUser=null; }
-}
-function saveUser(){
-  try{ localStorage.setItem(STORAGE_U, JSON.stringify(currentUser)); }catch(e){}
-}
+// mini banco simples (wrapper sobre localStorage)
+const db = {
+  key: STORAGE_K,
+  userKey: STORAGE_U,
+  version: 2,
+  load(){
+    try{ const raw = localStorage.getItem(this.key); if(!raw) return this._seed(); state = JSON.parse(raw)||{posts:[],votes:{},likes:{},comments:{}}; }catch(e){ return this._seed(); }
+    if(!state.posts) state.posts=[];
+    if(!state.votes) state.votes={};
+    if(!state.likes) state.likes={};
+    if(!state.comments) state.comments={};
+    if(state.posts.length===0) this._seed();
+    return state;
+  },
+  save(){
+    try{ const payload = {v:this.version,ts:new Date().toISOString(),data:state}; localStorage.setItem(this.key, JSON.stringify(payload.data)); }catch(e){}
+  },
+  loadUser(){ try{ currentUser = JSON.parse(localStorage.getItem(this.userKey)); }catch(e){ currentUser=null; } return currentUser; },
+  saveUser(){ try{ localStorage.setItem(this.userKey, JSON.stringify(currentUser)); }catch(e){} },
+  exportToFile(){
+    try{
+      const payload = { exportedAt:new Date().toISOString(), state };
+      const blob = new Blob([JSON.stringify(payload, null, 2)],{type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download='univoto-export-'+(new Date().toISOString().slice(0,10))+'.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      toast('📤 Banco exportado com sucesso!');
+    }catch(e){ toast('Erro ao exportar banco',true); }
+  },
+  importFromFile(file){
+    if(!file) return; const r=new FileReader(); r.onload=function(){ try{ const obj=JSON.parse(r.result); if(obj.state) state=obj.state; else state=obj; if(!state.posts) state.posts=[]; if(!state.votes) state.votes={}; if(!state.likes) state.likes={}; if(!state.comments) state.comments={}; save(); renderFeed(); renderSidebars(); toast('📥 Banco importado com sucesso!'); }catch(e){ toast('Arquivo inválido',true); } }; r.readAsText(file);
+  },
+  reset(confirmMsg=true){
+    if(confirmMsg && !confirm('Resetar o banco de dados para o estado inicial?')) return;
+    localStorage.removeItem(this.key); localStorage.removeItem(this.userKey); state={posts:[],votes:{},likes:{},comments:{}}; this._seed(); save(); renderFeed(); renderSidebars(); toast('🔁 Banco resetado.');
+  },
+  _seed(){ seedPosts(); return state; }
+};
+
+function load(){ db.load(); }
+function save(){ db.save(); }
+function loadUser(){ db.loadUser(); }
+function saveUser(){ db.saveUser(); }
 
 // ─── Seed posts iniciais ───────────────────────────
 function seedPosts(){
@@ -1184,6 +1208,14 @@ function renderAdminStats(){
     <div class="adm-charts">
       <div class="cbox"><h3>Votos por Destino</h3><div style="position:relative;height:200px"><canvas id="adm-bar-c" role="img" aria-label="Votos admin"></canvas></div></div>
       <div class="cbox"><h3>Distribuição</h3><div style="position:relative;height:200px"><canvas id="adm-pie-c" role="img" aria-label="Pizza admin"></canvas></div></div>
+    </div>`;
+  // adiciona controles simples de export/import/reset do mini-banco
+  document.getElementById('adm-stats').innerHTML += `
+    <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
+      <button class="post-btn" style="background:var(--grad2);" onclick="db.exportToFile()">📤 Exportar DB</button>
+      <button class="post-btn" style="background:var(--green3);" onclick="document.getElementById('db-import-input').click()">📥 Importar DB</button>
+      <input id="db-import-input" type="file" accept="application/json" style="display:none" onchange="if(this.files[0]){db.importFromFile(this.files[0]); this.value='';}">
+      <button class="post-btn" style="background:#C62828;color:#fff" onclick="db.reset(true)">🔁 Resetar DB</button>
     </div>`;
   setTimeout(()=>{
     const opts=Object.keys(counts);
