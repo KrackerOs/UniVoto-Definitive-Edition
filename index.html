@@ -233,13 +233,15 @@ body{font-family:'Nunito',sans-serif;background:var(--bg);color:var(--text);min-
 }
 .vote-opt-row.voted::before{width:var(--bar-w,0%)}
 .vote-opt-row:hover:not(.voted){border-color:var(--green3);background:#fff;transform:translateX(3px)}
-.vote-opt-row.my-vote{border-color:var(--green2);background:#fff}
-.vote-opt-row.my-vote::after{content:'✓ Seu voto';position:absolute;right:12px;font-size:10px;font-weight:800;color:var(--green2)}
-.vote-ico{font-size:20px;z-index:1;flex-shrink:0}
-.vote-label{font-size:13px;font-weight:700;color:var(--text);flex:1;z-index:1}
-.vote-bar-bg{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,rgba(67,160,71,.12),transparent);border-radius:12px;z-index:0;transition:width .5s ease}
-.vote-pct{font-size:11px;font-weight:800;color:var(--muted);z-index:1;min-width:32px;text-align:right}
-.vote-cnt{font-size:10px;color:var(--muted);font-weight:600;z-index:1;min-width:28px;text-align:right}
+.vote-opt-row.my-vote{border-color:var(--green2);background:#fff;box-shadow:0 0 0 3px rgba(67,160,71,.10)}
+.vote-opt-row.my-vote::after{content:none}
+.vote-ico{font-size:20px;z-index:1;flex-shrink:0;width:26px;text-align:center}
+.vote-label{font-size:13px;font-weight:700;color:var(--text);flex:1;z-index:1;line-height:1.3}
+.vote-bar-bg{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,rgba(67,160,71,.13),transparent);border-radius:12px;z-index:0;transition:width .55s ease}
+.vote-right{display:flex;flex-direction:column;align-items:flex-end;gap:1px;z-index:1;flex-shrink:0;min-width:58px}
+.vote-pct{font-size:14px;font-weight:800;color:var(--green1);z-index:1;line-height:1.3}
+.vote-cnt{font-size:10px;color:var(--muted);font-weight:600;z-index:1;line-height:1.2}
+.vote-my-tag{font-size:9px;font-weight:800;color:var(--green2);background:rgba(67,160,71,.13);padding:2px 7px;border-radius:20px;margin-top:2px;white-space:nowrap}
 
 /* ── POST FOOTER ── */
 .post-footer{
@@ -669,7 +671,6 @@ body{font-family:'Nunito',sans-serif;background:var(--bg);color:var(--text);min-
 const ADMIN_PW = '123';
 const STORAGE_K = 'univoto_social_v2';
 const STORAGE_U = 'univoto_user_v2';
-const API_STATE = '/api/state';
 
 const ICO = {'Parque de Diversões':'🎢','Zoológico':'🦁','Museu':'🏛️','Cinema':'🎬','Praia':'🏖️','Outros':'🌟'};
 const CLR = ['#2E7D32','#1565C0','#F9A825','#00838F','#6A1B9A','#BF360C'];
@@ -683,68 +684,24 @@ let currentFilter = 'all';
 let barChart, pieChart;
 
 // ─── Load / Save ───────────────────────────────────
-// mini banco simples (wrapper sobre localStorage + sincronia remota)
-const db = {
-  key: STORAGE_K,
-  userKey: STORAGE_U,
-  version: 2,
-  remoteEnabled(){ return window.location.protocol.startsWith('http'); },
-  async load(){
-    let loaded = false;
-    if(this.remoteEnabled()){
-      try{
-        const res = await fetch(API_STATE);
-        if(res.ok){
-          const obj = await res.json();
-          state = obj && obj.data ? obj.data : obj;
-          loaded = true;
-        }
-      }catch(e){}
-    }
-    if(!loaded){
-      try{ const raw = localStorage.getItem(this.key); if(raw){ state = JSON.parse(raw); loaded = true; } }catch(e){}
-    }
-    if(!loaded){ return this._seed(); }
-    if(!state.posts) state.posts=[];
-    if(!state.votes) state.votes={};
-    if(!state.likes) state.likes={};
-    if(!state.comments) state.comments={};
-    if(state.posts.length===0) this._seed();
-    return state;
-  },
-  async save(){
-    try{ localStorage.setItem(this.key, JSON.stringify(state)); }catch(e){}
-    if(this.remoteEnabled()){
-      try{
-        await fetch(API_STATE,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:state})});
-      }catch(e){}
-    }
-  },
-  loadUser(){ try{ currentUser = JSON.parse(localStorage.getItem(this.userKey)); }catch(e){ currentUser=null; } return currentUser; },
-  saveUser(){ try{ localStorage.setItem(this.userKey, JSON.stringify(currentUser)); }catch(e){} },
-  exportToFile(){
-    try{
-      const payload = { exportedAt:new Date().toISOString(), state };
-      const blob = new Blob([JSON.stringify(payload, null, 2)],{type:'application/json'});
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href=url; a.download='univoto-export-'+(new Date().toISOString().slice(0,10))+'.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-      toast('📤 Banco exportado com sucesso!');
-    }catch(e){ toast('Erro ao exportar banco',true); }
-  },
-  importFromFile(file){
-    if(!file) return; const r=new FileReader(); r.onload=function(){ try{ const obj=JSON.parse(r.result); if(obj.state) state=obj.state; else state=obj; if(!state.posts) state.posts=[]; if(!state.votes) state.votes={}; if(!state.likes) state.likes={}; if(!state.comments) state.comments={}; save(); renderFeed(); renderSidebars(); toast('📥 Banco importado com sucesso!'); }catch(e){ toast('Arquivo inválido',true); } }; r.readAsText(file);
-  },
-  reset(confirmMsg=true){
-    if(confirmMsg && !confirm('Resetar o banco de dados para o estado inicial?')) return;
-    localStorage.removeItem(this.key); localStorage.removeItem(this.userKey); state={posts:[],votes:{},likes:{},comments:{}}; this._seed(); save(); renderFeed(); renderSidebars(); toast('🔁 Banco resetado.');
-  },
-  _seed(){ seedPosts(); return state; }
-};
-
-function load(){ return db.load(); }
-function save(){ db.save(); }
-function loadUser(){ db.loadUser(); }
-function saveUser(){ db.saveUser(); }
+function load(){
+  try{ state = JSON.parse(localStorage.getItem(STORAGE_K))||{posts:[],votes:{},likes:{},comments:{}}; }catch(e){ state={posts:[],votes:{},likes:{},comments:{}}; }
+  if(!state.posts) state.posts=[];
+  if(!state.votes) state.votes={};
+  if(!state.likes) state.likes={};
+  if(!state.comments) state.comments={};
+  // Seed posts padrão se vazio
+  if(state.posts.length===0) seedPosts();
+}
+function save(){
+  try{ localStorage.setItem(STORAGE_K, JSON.stringify(state)); }catch(e){}
+}
+function loadUser(){
+  try{ currentUser = JSON.parse(localStorage.getItem(STORAGE_U)); }catch(e){ currentUser=null; }
+}
+function saveUser(){
+  try{ localStorage.setItem(STORAGE_U, JSON.stringify(currentUser)); }catch(e){}
+}
 
 // ─── Seed posts iniciais ───────────────────────────
 function seedPosts(){
@@ -994,7 +951,7 @@ function renderPost(p){
       <div class="vote-bar-bg" style="width:${myVote?pct+'%':'0%'}"></div>
       <span class="vote-ico">${ICO[opt]||'🌟'}</span>
       <span class="vote-label">${esc(opt)}</span>
-      ${myVote?`<span class="vote-pct">${pct}%</span><span class="vote-cnt">${cnt}v</span>`:''}
+      ${myVote?`<div class="vote-right"><span class="vote-pct">${pct}%</span><span class="vote-cnt">${cnt} voto${cnt!==1?'s':''}</span>${isMyVote?'<span class="vote-my-tag">✓ Seu voto</span>':''}</div>`:''}
     </div>`;
   }).join('');
 
@@ -1230,14 +1187,6 @@ function renderAdminStats(){
       <div class="cbox"><h3>Votos por Destino</h3><div style="position:relative;height:200px"><canvas id="adm-bar-c" role="img" aria-label="Votos admin"></canvas></div></div>
       <div class="cbox"><h3>Distribuição</h3><div style="position:relative;height:200px"><canvas id="adm-pie-c" role="img" aria-label="Pizza admin"></canvas></div></div>
     </div>`;
-  // adiciona controles simples de export/import/reset do mini-banco
-  document.getElementById('adm-stats').innerHTML += `
-    <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
-      <button class="post-btn" style="background:var(--grad2);" onclick="db.exportToFile()">📤 Exportar DB</button>
-      <button class="post-btn" style="background:var(--green3);" onclick="document.getElementById('db-import-input').click()">📥 Importar DB</button>
-      <input id="db-import-input" type="file" accept="application/json" style="display:none" onchange="if(this.files[0]){db.importFromFile(this.files[0]); this.value='';}">
-      <button class="post-btn" style="background:#C62828;color:#fff" onclick="db.reset(true)">🔁 Resetar DB</button>
-    </div>`;
   setTimeout(()=>{
     const opts=Object.keys(counts);
     if(barChart) barChart.destroy();
@@ -1308,8 +1257,8 @@ function renderAdminPosts(){
 /* ══════════════════════════════════════════
    INIT
    ══════════════════════════════════════════ */
-document.addEventListener('DOMContentLoaded',async ()=>{
-  await load();
+document.addEventListener('DOMContentLoaded',()=>{
+  load();
   loadUser();
   if(currentUser){ enterApp(); }
 });
